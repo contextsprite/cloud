@@ -74,6 +74,28 @@ test("a wake-up reaches Apple signed, and carries nothing but its kind", async (
   }
 });
 
+test("news names a notice by number, makes a sound, and does not replace other news", async () => {
+  const { env } = await testEnv();
+  const fake = apple();
+  try {
+    assert.equal((await worker.fetch(ask({ ...good, kind: "news", ref: 41 }), env)).status, 200);
+    const net = await netTag("203.0.113.7", "test-secret");
+    const [call] = fake.calls;
+    assert.deepEqual(call.body, {
+      aps: {
+        alert: { title: "Sprite", body: "Your box has something for you. Open Sprite to read it." },
+        "mutable-content": 1,
+        "interruption-level": "active",
+        sound: "default",
+      },
+      sprite: { kind: "news", box: "box_0123456789abcdef", net, ref: 41 },
+    });
+    assert.equal(call.headers.get("apns-collapse-id"), "sprite-news-box_0123456789abcdef-41");
+  } finally {
+    fake.restore();
+  }
+});
+
 test("the sign-in token is made again after forty minutes", async () => {
   const { env } = await testEnv();
   const first = await providerToken(env, 1_000_000_000_000);
@@ -89,6 +111,10 @@ test("requests that are not wake-ups are refused before Apple hears of them", as
     assert.equal(await status({ ...good, token: "not-a-token" }), 400);
     assert.equal(await status({ ...good, kind: "You have mail from Samira" }), 400);
     assert.equal(await status({ ...good, box_id: "" }), 400);
+    assert.equal(await status({ ...good, kind: "news" }), 400);
+    assert.equal(await status({ ...good, kind: "news", ref: "Samira wrote" }), 400);
+    assert.equal(await status({ ...good, kind: "news", ref: 1.5 }), 400);
+    assert.equal(await status({ ...good, ref: 4 }), 400);
     assert.equal(await status({ ...good, platform: "carrier-pigeon" }), 400);
     assert.equal(await status({ ...good, platform: "fcm" }), 501);
     assert.equal(await status({ ...good, environment: "staging" }), 400);

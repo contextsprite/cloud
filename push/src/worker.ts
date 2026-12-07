@@ -2,8 +2,8 @@
 //
 // Apple delivers a push only from whoever holds the app's push key, and that
 // key cannot sit on every box. A box therefore asks this relay. The request
-// names a device's push token and a kind of wake-up; it carries nothing the
-// box holds, and the phone fetches whatever there is to fetch from its own
+// names a device's push token and a kind of wake-up (for news, also which
+// notice, by number); it carries nothing the box holds, and the phone fetches whatever there is to fetch from its own
 // box. The relay stores nothing and logs no request bodies.
 //
 // It has one more job. It tells the box, and tells the phone inside the
@@ -29,6 +29,7 @@ export interface Env {
 const TEXT: Record<string, { title: string; body: string }> = {
   restart: { title: "Sprite restarted", body: "Open Sprite to unlock it." },
   checkin: { title: "Sprite", body: "Checking in with your box." },
+  news: { title: "Sprite", body: "Your box has something for you. Open Sprite to read it." },
 };
 
 const json = (status: number, body: unknown) =>
@@ -67,7 +68,12 @@ async function push(request: Request, env: Env, ip: string): Promise<Response> {
   if (platform === "fcm") return json(501, { error: "this relay does not send to Android yet" });
   if (platform !== "apns") return json(400, { error: "platform is apns or fcm" });
   if (!/^[0-9a-fA-F]{64,200}$/.test(token)) return json(400, { error: "that is not a device token" });
-  if (!(kind in TEXT)) return json(400, { error: "kind is restart or checkin" });
+  if (!(kind in TEXT)) return json(400, { error: "kind is restart, checkin or news" });
+  // News names a notice on the box by its number, so the phone can ask its
+  // box for the words. A number is all it may be.
+  const ref = ask["ref"];
+  const numbered = typeof ref === "number" && Number.isInteger(ref) && ref > 0 && ref < 2 ** 53;
+  if (kind === "news" ? !numbered : ref !== undefined && ref !== null) return json(400, { error: "ref is a notice's number, and only news has one" });
   if (!/^box_[0-9a-z]{1,40}$/.test(box)) return json(400, { error: "box_id is missing" });
   if (environment !== "production" && environment !== "sandbox") return json(400, { error: "environment is production or sandbox" });
 
@@ -79,9 +85,10 @@ async function push(request: Request, env: Env, ip: string): Promise<Response> {
 
   const net = await netTag(ip, env.NET_SECRET);
   const host = environment === "sandbox" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+  const news = kind === "news";
   const payload = {
-    aps: { alert: TEXT[kind], "mutable-content": 1, "interruption-level": "passive" },
-    sprite: { kind, box, net },
+    aps: { alert: TEXT[kind], "mutable-content": 1, "interruption-level": news ? "active" : "passive", ...(news ? { sound: "default" } : {}) },
+    sprite: news ? { kind, box, net, ref } : { kind, box, net },
   };
   let sent: Response;
   try {
@@ -93,7 +100,8 @@ async function push(request: Request, env: Env, ip: string): Promise<Response> {
         "apns-push-type": "alert",
         "apns-priority": "10",
         "apns-expiration": String(Math.floor(Date.now() / 1000) + 3600),
-        "apns-collapse-id": `sprite-${kind}-${box}`.slice(0, 64),
+        // A second restart replaces the first on screen; each notice stays.
+        "apns-collapse-id": `sprite-${kind}-${box}${news ? `-${ref}` : ""}`.slice(0, 64),
         "content-type": "application/json",
       },
       body: JSON.stringify(payload),

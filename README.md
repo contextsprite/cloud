@@ -15,9 +15,10 @@ POST /v1/push   {"platform":"apns","token":"<device token>","environment":"produ
 GET  /v1/net    which network the relay sees the caller on, as a tag
 ```
 
-It accepts only the kinds `restart` and `checkin`, sends Apple a fixed line of
-text for each, and refuses anything else, so there is no field a box could
-put content in. It stores nothing and logs no request bodies. What it can
+It accepts only the kinds `restart`, `checkin` and `news`, sends Apple a fixed
+line of text for each, and refuses anything else. `news` also takes `ref`, a
+whole number: which of the box's notices this is about. The phone asks its
+own box for the words. So there is no field a box could put content in. It stores nothing and logs no request bodies. What it can
 see: that some address asked for some phone to be woken, and when.
 
 The tag in `/v1/net`, which is also inside every push, is a keyed hash of the
